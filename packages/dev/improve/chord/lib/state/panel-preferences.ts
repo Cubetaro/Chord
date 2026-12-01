@@ -2,6 +2,7 @@
 // the panel reads it each time it draws, so a change applies at the next chord.
 
 const COLLAPSE_EARLIER_KEYS_KEY = 'chord-collapse-earlier-keys';
+const INLINE_SMALL_GROUPS_KEY = 'chord-inline-small-groups';
 const TEXT_FONT_KEY = 'chord-panel-text-font';
 const KEY_FONT_KEY = 'chord-panel-key-font';
 
@@ -44,6 +45,18 @@ export function getCollapseEarlierKeys(): boolean {
 
 export function setCollapseEarlierKeys(collapse: boolean) {
 	write(COLLAPSE_EARLIER_KEYS_KEY, String(collapse));
+}
+
+export const INLINE_SMALL_GROUP_LIMITS = [0, 1, 2, 3] as const;
+export type InlineSmallGroupLimit = typeof INLINE_SMALL_GROUP_LIMITS[number];
+
+export function getInlineSmallGroupLimit(): InlineSmallGroupLimit {
+	const stored = Number(read(INLINE_SMALL_GROUPS_KEY));
+	return INLINE_SMALL_GROUP_LIMITS.find(limit => limit === stored) ?? 0;
+}
+
+export function setInlineSmallGroupLimit(limit: InlineSmallGroupLimit) {
+	write(INLINE_SMALL_GROUPS_KEY, String(limit));
 }
 
 export function getPanelTextFont(): PanelTextFont {

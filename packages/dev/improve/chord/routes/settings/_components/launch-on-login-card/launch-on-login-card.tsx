@@ -25,13 +25,16 @@ import {
 } from "@chord/dev.improve.chord.lib.state/appearance";
 import {
   getCollapseEarlierKeys,
+  getInlineSmallGroupLimit,
   getPanelKeyFont,
   getPanelTextFont,
   PANEL_KEY_FONTS,
   PANEL_TEXT_FONTS,
   setCollapseEarlierKeys,
+  setInlineSmallGroupLimit,
   setPanelKeyFont,
   setPanelTextFont,
+  type InlineSmallGroupLimit,
   type PanelKeyFont,
   type PanelTextFont,
 } from "@chord/dev.improve.chord.lib.state/panel-preferences";
@@ -151,11 +154,48 @@ function LaunchOnLoginCardContent({
                 setCollapseEarlierKeysState(!collapseEarlierKeys);
               }}
             />
+            <InlineSmallGroupsRow />
             <HintPanelFontRows />
           </div>
         </CardContent>
       </Card>
     </>
+  );
+}
+
+const inlineSmallGroupOptions: { value: `${InlineSmallGroupLimit}`; label: string }[] = [
+  { value: "0", label: "Never" },
+  { value: "1", label: "1 chord" },
+  { value: "2", label: "Up to 2 chords" },
+  { value: "3", label: "Up to 3 chords" },
+];
+
+function InlineSmallGroupsRow() {
+  const [limit, setLimit] = useState(getInlineSmallGroupLimit);
+
+  return (
+    <div className="preference-row">
+      <div className="min-w-0 flex-1">
+        <Label htmlFor="hint-panel-inline-small-groups" className="preference-label">
+          Show short groups in full
+        </Label>
+        <p id="hint-panel-inline-small-groups-description" className="preference-description">
+          In the sidebar, list a key's chords with all their keys, like OA for Open address,
+          when it leads to only this many.
+        </p>
+      </div>
+      <Select
+        id="hint-panel-inline-small-groups"
+        aria-describedby="hint-panel-inline-small-groups-description"
+        value={String(limit)}
+        options={inlineSmallGroupOptions}
+        onValueChange={(value) => {
+          const next = Number(value) as InlineSmallGroupLimit;
+          setInlineSmallGroupLimit(next);
+          setLimit(next);
+        }}
+      />
+    </div>
   );
 }
 

@@ -2,7 +2,7 @@ import type { Chord, ChordExecutionState, ChordHint, ChordInputState, ChordMacro
 import { cn } from '@chord/com.npmjs.utils-cn';
 import { hasKeySymbol, Kbd, KeyLabel } from '@chord/dev.improve.chord.components.ui.kbd';
 import { useHintPanelState } from '@chord/dev.improve.chord.lib.state/hint-panel';
-import { getCollapseEarlierKeys } from '@chord/dev.improve.chord.lib.state/panel-preferences';
+import { getCollapseEarlierKeys, getInlineSmallGroupLimit } from '@chord/dev.improve.chord.lib.state/panel-preferences';
 import { defaultInstantModeModifier, instantModeModifierName } from '@chord/dev.improve.chord.lib.state/instant-mode-modifier';
 import { emit, listen } from '@tauri-apps/api/event';
 import { blockDisplayEnds, getCommandPrefix, getRangeHint, isDeletionOf, normalizeChordTokens, normalizeToken, quoteTextPositions, withQuoteTexts } from '#chord-tokens';
@@ -112,7 +112,7 @@ function ChordKeyRow({
 	return (
 		<div
 			className={cn(
-				'flex max-w-full min-w-0 shrink-0 items-center gap-3',
+				'col-span-2 grid min-w-0 grid-cols-subgrid items-center gap-x-3',
 				isDimmed ? 'opacity-35' : 'opacity-100',
 				'text-foreground/95',
 			)}
@@ -124,7 +124,7 @@ function ChordKeyRow({
 					fontSize: `${Math.max(12, Math.round(keySize * 0.48))}px`,
 				}}
 				className={cn(
-					'max-w-full shrink-0 overflow-hidden rounded-md border shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_1px_2px_rgba(0,0,0,0.18)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_1px_2px_rgba(0,0,0,0.18)]',
+					'max-w-full shrink-0 justify-self-start overflow-hidden rounded-md border shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_1px_2px_rgba(0,0,0,0.18)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_1px_2px_rgba(0,0,0,0.18)]',
 					token.length > 1 ? 'px-2' : 'px-0',
 					isSelected
 						? block
@@ -460,6 +460,7 @@ export function ChordsPageContent({
 	const columnCount = Math.max(1, currentPrefixLength + (shouldHighlightActiveChord || showsExecutedChord ? 0 : 1));
 	const typedChordStart = Math.max(blockLength, commandPrefixTokens.length);
 	const groupFreeText = isTyping || showsExecutedChord;
+	const inlineSmallGroupLimit = getInlineSmallGroupLimit();
 	const quoteKeys = new Set(quoteTextPositions(selectedTokens, floatingQuotes.length, showsBuffer && chordInputState.inserting)
 		.flatMap(position => [position, position + 1]));
 	const keyColumns = [];
@@ -511,22 +512,62 @@ export function ChordsPageContent({
 			for (const token of range.keys) activeTokens.delete(token);
 		}
 
-		const rows = [...activeTokens].map(token => {
-			const sequenceKey = [...prefixTokens, token].join('').toLowerCase();
+		const describeSequence = (tokens: string[]) => {
 			const exactHint = matchingHints.findLast(
-				hint => hint.tokens[columnIndex] === token && hint.tokens.length === columnIndex + 1,
+				hint => hint.tokens.length === tokens.length && hint.tokens.every((token, index) => tokens[index] === token),
 			);
-			const exactChord = matchingChords.find(
-				chord => getChordKeys(chord)[columnIndex] === token && getChordKeys(chord).length === columnIndex + 1,
-			);
-			const isDefaultPlaceholderPrefix = columnIndex === commandPrefixTokens.length && token === defaultPlaceholderToken;
-			const description = exactHint?.description ?? hintsByRawPattern[sequenceKey]?.description ?? exactChord?.name;
-
+			const exactChord = matchingChords.find(chord => {
+				const keys = getChordKeys(chord);
+				return keys.length === tokens.length && keys.every((token, index) => tokens[index] === token);
+			});
 			return {
+				exactChord,
+				description: exactHint?.description ?? hintsByRawPattern[tokens.join('').toLowerCase()]?.description ?? exactChord?.name,
+				isDefined: Boolean(exactHint || exactChord),
+			};
+		};
+
+		const getInlineSequences = (token: string) => {
+			const groupTokens = [...prefixTokens, token];
+			const startsWithGroup = (tokens: string[]) => tokens.length > groupTokens.length
+				&& groupTokens.every((groupToken, index) => tokens[index] === groupToken);
+			if (rangeHints.some(range => range.prefix.length >= groupTokens.length
+				&& groupTokens.every((groupToken, index) => range.prefix[index] === groupToken))) {
+				return undefined;
+			}
+			const sequences = new Map<string, string[]>();
+			for (const tokens of [...matchingChords.map(getChordKeys), ...matchingHints.map(hint => hint.tokens)]) {
+				if (startsWithGroup(tokens)) sequences.set(tokens.join(' '), tokens);
+				if (sequences.size > inlineSmallGroupLimit) return undefined;
+			}
+			return sequences.size > 0 ? [...sequences.values()] : undefined;
+		};
+
+		const rows = [...activeTokens].flatMap(token => {
+			const { exactChord, description, isDefined } = describeSequence([...prefixTokens, token]);
+			const isDefaultPlaceholderPrefix = columnIndex === commandPrefixTokens.length && token === defaultPlaceholderToken;
+			const inlineSequences = inlineSmallGroupLimit > 0 && token !== selectedToken && !isDefined && !description && !isDefaultPlaceholderPrefix
+				? getInlineSequences(token)
+				: undefined;
+			if (inlineSequences) {
+				return inlineSequences
+					.toSorted((left, right) => left.join(' ').localeCompare(right.join(' ')))
+					.map(tokens => ({
+						id: tokens.slice(columnIndex).join(' '),
+						token,
+						label: tokens.slice(columnIndex),
+						keys: [token],
+						description: describeSequence(tokens).description ?? '',
+					}));
+			}
+
+			return [{
+				id: token,
 				token,
+				label: token as string | string[],
 				keys: [token],
 				description: description || (isDefaultPlaceholderPrefix ? exactChord?.name || 'More' : ''),
-			};
+			}];
 		});
 
 		for (const range of matchingRanges) {
@@ -535,7 +576,9 @@ export function ChordsPageContent({
 			const existingIndex = rows.findIndex(row => row.token === token);
 			if (existingIndex !== -1) rows.splice(existingIndex, 1);
 			rows.push({
+				id: token,
 				token,
+				label: token,
 				keys: range.keys,
 				description: range.description,
 			});
@@ -700,20 +743,20 @@ export function ChordsPageContent({
 							{visibleColumns.map(column => (
 								<div
 									key={column.index}
-									className={cn('flex flex-col items-start overflow-y-auto px-1 py-1', column.index > 0 && selectedBlockEnds.includes(column.index) && 'ml-3')}
-									style={{ gap: `${rowGap}px`, maxHeight: `${availableHeight}px`, minWidth: trailColumns.length ? keySize + 8 : undefined }}
+									className={cn('grid grid-cols-[auto_auto] content-start items-start gap-x-3 overflow-y-auto px-1 py-1', column.index > 0 && selectedBlockEnds.includes(column.index) && 'ml-3')}
+									style={{ rowGap: `${rowGap}px`, maxHeight: `${availableHeight}px`, minWidth: trailColumns.length ? keySize + 8 : undefined }}
 								>
 									{SHOW_DEVELOPMENT_LABEL && column.index === 0
 										? (
-												<div className="-mb-1 text-[10px] font-semibold tracking-[0.28em] text-foreground/55">
+												<div className="col-span-2 -mb-1 text-[10px] font-semibold tracking-[0.28em] text-foreground/55">
 													DEVELOPMENT
 												</div>
 											)
 										: null}
 									{column.rows.map(row => (
 										<ChordKeyRow
-											key={row.token}
-											token={row.token === column.selectedToken ? column.selectedLabel : row.token}
+											key={row.id}
+											token={row.token === column.selectedToken ? column.selectedLabel : row.label}
 											description={row.description}
 											error={column.index === lastColumnIndex && row.keys.includes(column.selectedToken) ? executionError : undefined}
 											isSelected={row.keys.includes(column.selectedToken)}

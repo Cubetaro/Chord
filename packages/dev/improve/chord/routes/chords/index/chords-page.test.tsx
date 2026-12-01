@@ -340,6 +340,67 @@ test("the floating panel keeps insert-mode quote text between its quote keys", (
   expect(html).toMatch(/>&#x27;<\/kbd><kbd[^>]*>Hello, World<\/kbd><kbd[^>]*>&#x27;<\/kbd>/);
 });
 
+test("the sidebar lists a short group's chords by their full keys when turned on", () => {
+  const path = "chords/dev/fixture/macos.toml";
+  const chord = (rawTrigger: string, name: string, index: number) => ({
+    rawTrigger,
+    trigger: { keys: Array.from(rawTrigger, letter => `Key${letter.toUpperCase()}`) },
+    name,
+    index,
+    actions: [],
+    fallback: false,
+  });
+  const render = (input: string[]) => renderToString(<ChordsPageContent
+    chordInputData={{ input, quotes: [], inserting: false, blocks: [], openBlock: false }}
+    chordPanelData={{ isVisible: true, layout: ChordLayout.SidebarLeft }}
+    frontmostData={{ frontmostAppBundleId: "dev.fixture", filePickerActive: false }}
+    hintPanelData={{ packages: [{ name: "@fixture/groups", globalChords: [], chordsFiles: { [path]: {
+      chords: [
+        chord("oa", "Open address", 0),
+        chord("gd", "Go to Downloads", 1),
+        chord("gh", "Go home", 2),
+        chord("gp", "Go to Projects", 3),
+        chord("n", "New", 4),
+        chord("nw", "New window", 5),
+        chord("ta", "Tab A", 6),
+        chord("tb", "Tab B", 7),
+      ],
+      chordHints: [{ rawPattern: "t", pattern: { keys: ["KeyT"] }, description: "Tabs" }],
+    } } }] }}
+    chordExecutionData={{ loops: [], metaCommands: [], haltLoopTemplate: "0h{id}" }}
+    chordMacrosData={{ entries: [] }}
+  />);
+  const keycaps = (html: string) => html.match(/>[A-Z]+<\/kbd>/g);
+  const withLimit = (limit: string, run: () => void) => {
+    const storage = (window as { localStorage?: unknown }).localStorage;
+    (window as { localStorage?: unknown }).localStorage = { getItem: (key: string) => key === "chord-inline-small-groups" ? limit : null };
+    try {
+      run();
+    } finally {
+      (window as { localStorage?: unknown }).localStorage = storage;
+    }
+  };
+
+  expect(keycaps(render([]))).toEqual([">G</kbd>", ">N</kbd>", ">O</kbd>", ">T</kbd>"]);
+  expect(render([])).not.toContain("Open address");
+
+  withLimit("1", () => {
+    const top = render([]);
+    expect(keycaps(top)).toEqual([">G</kbd>", ">N</kbd>", ">OA</kbd>", ">T</kbd>"]);
+    expect(top).toContain("Open address");
+    const typed = render(["KeyO"]);
+    expect(keycaps(typed)).toEqual([">G</kbd>", ">N</kbd>", ">O</kbd>", ">T</kbd>", ">A</kbd>"]);
+  });
+
+  withLimit("3", () => {
+    expect(keycaps(render([]))).toEqual([">GD</kbd>", ">GH</kbd>", ">GP</kbd>", ">N</kbd>", ">OA</kbd>", ">T</kbd>"]);
+  });
+
+  withLimit("2", () => {
+    expect(keycaps(render([]))).toEqual([">G</kbd>", ">N</kbd>", ">OA</kbd>", ">T</kbd>"]);
+  });
+});
+
 test("keys before the last three columns fold into a trail beside them, unless turned off", () => {
   const path = "chords/dev/fixture/macos.toml";
   const sequence = "abcdefghijklmnopqrstuv";
